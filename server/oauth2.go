@@ -295,6 +295,8 @@ type idTokenClaims struct {
 	Name              string `json:"name,omitempty"`
 	PreferredUsername string `json:"preferred_username,omitempty"`
 
+	ExtraClaims map[string]string `json:"-"`
+
 	FederatedIDClaims *federatedIDClaims `json:"federated_claims,omitempty"`
 }
 
@@ -439,6 +441,8 @@ func (s *Server) newIDToken(ctx context.Context, clientID string, claims storage
 		// The current client becomes the authorizing party.
 		tok.AuthorizingParty = clientID
 	}
+
+	tok.ExtraClaims = claims.ExtraClaims
 
 	payload, err := json.Marshal(tok)
 	if err != nil {

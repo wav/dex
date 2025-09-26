@@ -36,6 +36,11 @@ type Identity struct {
 	//
 	// This data is never shared with end users, OAuth clients, or through the API.
 	ConnectorData []byte
+
+	// ExtraClaims are any additional claims that are not explicitly defined in the
+	// Identity struct. These claims are typically used for custom or vendor-specific
+	// attributes.
+	ExtraClaims map[string]string
 }
 
 // PasswordConnector is an interface implemented by connectors which take a

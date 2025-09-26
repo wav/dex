@@ -213,6 +213,11 @@ func (c *microsoftConnector) HandleCallback(s connector.Scopes, r *http.Request)
 		return identity, fmt.Errorf("microsoft: get user: %v", err)
 	}
 
+	organization, err := c.organization(ctx, client)
+	if err != nil {
+		return identity, fmt.Errorf("microsoft: get organization: %v", err)
+	}
+
 	if c.emailToLowercase {
 		user.Email = strings.ToLower(user.Email)
 	}
@@ -222,6 +227,7 @@ func (c *microsoftConnector) HandleCallback(s connector.Scopes, r *http.Request)
 		Username:      user.Name,
 		Email:         user.Email,
 		EmailVerified: true,
+		ExtraClaims:   map[string]string{"tid": organization.ID},
 	}
 
 	if c.groupsRequired(s.Groups) {
@@ -315,6 +321,12 @@ func (c *microsoftConnector) Refresh(ctx context.Context, s connector.Scopes, id
 	identity.Username = user.Name
 	identity.Email = user.Email
 
+	org, err := c.organization(ctx, client)
+	if err != nil {
+		return identity, fmt.Errorf("microsoft: get organization: %v", err)
+	}
+	identity.ExtraClaims = map[string]string{"tid": org.ID}
+
 	if c.groupsRequired(s.Groups) {
 		groups, err := c.getGroups(ctx, client, user.ID)
 		if err != nil {
@@ -377,6 +389,35 @@ func (c *microsoftConnector) user(ctx context.Context, client *http.Client) (u u
 	}
 
 	return u, err
+}
+
+type organization struct {
+	ID   string `json:"id"` // tenant id
+	Name string `json:"displayName"`
+}
+
+func (c *microsoftConnector) organization(ctx context.Context, client *http.Client) (o organization, err error) {
+	// https://developer.microsoft.com/en-us/graph/docs/api-reference/v1.0/api/user_get
+	req, err := http.NewRequest("GET", c.graphURL+"/v1.0/organization?$select=id,displayName", nil)
+	if err != nil {
+		return o, fmt.Errorf("new req: %v", err)
+	}
+
+	resp, err := client.Do(req.WithContext(ctx))
+	if err != nil {
+		return o, fmt.Errorf("get URL %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return o, newGraphError(resp.Body)
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&o); err != nil {
+		return o, fmt.Errorf("JSON decode: %v", err)
+	}
+
+	return o, err
 }
 
 // https://developer.microsoft.com/en-us/graph/docs/api-reference/v1.0/resources/group
