@@ -305,6 +305,28 @@ type federatedIDClaims struct {
 	UserID      string `json:"user_id,omitempty"`
 }
 
+func (c idTokenClaims) MarshalJSON() ([]byte, error) {
+	// Alias prevents recursion and carries all the normal fields
+	type Alias idTokenClaims
+	base, err := json.Marshal(Alias(c))
+	if err != nil {
+		return nil, err
+	}
+
+	// Decode into a map so we can merge
+	var m map[string]interface{}
+	if err := json.Unmarshal(base, &m); err != nil {
+		return nil, err
+	}
+
+	// Merge ExtraClaims
+	for k, v := range c.ExtraClaims {
+		m[k] = v
+	}
+
+	return json.Marshal(m)
+}
+
 func (s *Server) newAccessToken(ctx context.Context, clientID string, claims storage.Claims, scopes []string, nonce, connID string) (accessToken string, expiry time.Time, err error) {
 	return s.newIDToken(ctx, clientID, claims, scopes, nonce, storage.NewID(), "", connID)
 }

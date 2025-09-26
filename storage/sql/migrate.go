@@ -298,4 +298,17 @@ var migrations = []migration{
 				add column hmac_key bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			`
+			alter table auth_request
+				add column claims_extra text default '';`,
+			`
+			alter table auth_code
+				add column claims_extra text default '';`,
+			`
+			alter table refresh_token
+				add column claims_extra text default '';`,
+		},
+	},
 }

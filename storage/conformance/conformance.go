@@ -347,6 +347,7 @@ func testRefreshTokenCRUD(t *testing.T, s storage.Storage) {
 			Email:         "jane.doe@example.com",
 			EmailVerified: true,
 			Groups:        []string{"a", "b"},
+			ExtraClaims:   map[string]string{"tid": "123"},
 		},
 		ConnectorData: []byte(`{"some":"data"}`),
 	}

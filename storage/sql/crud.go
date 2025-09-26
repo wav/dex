@@ -169,6 +169,7 @@ func (c *conn) UpdateAuthRequest(id string, updater func(a storage.AuthRequest) 
 		if err != nil {
 			return err
 		}
+		extraClaimsData, _ := json.Marshal(a.Claims.ExtraClaims)
 		_, err = tx.Exec(`
 			update auth_request
 			set
@@ -180,8 +181,9 @@ func (c *conn) UpdateAuthRequest(id string, updater func(a storage.AuthRequest) 
 				connector_id = $15, connector_data = $16,
 				expiry = $17,
 				code_challenge = $18, code_challenge_method = $19,
-				hmac_key = $20
-			where id = $21;
+				hmac_key = $20,
+				claims_extra = $21
+			where id = $22;
 		`,
 			a.ClientID, encoder(a.ResponseTypes), encoder(a.Scopes), a.RedirectURI, a.Nonce, a.State,
 			a.ForceApprovalPrompt, a.LoggedIn,
@@ -190,7 +192,7 @@ func (c *conn) UpdateAuthRequest(id string, updater func(a storage.AuthRequest) 
 			encoder(a.Claims.Groups),
 			a.ConnectorID, a.ConnectorData,
 			a.Expiry,
-			a.PKCE.CodeChallenge, a.PKCE.CodeChallengeMethod, a.HMACKey,
+			a.PKCE.CodeChallenge, a.PKCE.CodeChallengeMethod, a.HMACKey, string(extraClaimsData),
 			r.ID,
 		)
 		if err != nil {
@@ -205,6 +207,7 @@ func (c *conn) GetAuthRequest(id string) (storage.AuthRequest, error) {
 }
 
 func getAuthRequest(q querier, id string) (a storage.AuthRequest, err error) {
+	var extraClaimsData string
 	err = q.QueryRow(`
 		select
 			id, client_id, response_types, scopes, redirect_uri, nonce, state,
@@ -212,7 +215,7 @@ func getAuthRequest(q querier, id string) (a storage.AuthRequest, err error) {
 			claims_user_id, claims_username, claims_preferred_username,
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data, expiry,
-			code_challenge, code_challenge_method, hmac_key
+			code_challenge, code_challenge_method, hmac_key, claims_extra
 		from auth_request where id = $1;
 	`, id).Scan(
 		&a.ID, &a.ClientID, decoder(&a.ResponseTypes), decoder(&a.Scopes), &a.RedirectURI, &a.Nonce, &a.State,
@@ -221,7 +224,7 @@ func getAuthRequest(q querier, id string) (a storage.AuthRequest, err error) {
 		&a.Claims.Email, &a.Claims.EmailVerified,
 		decoder(&a.Claims.Groups),
 		&a.ConnectorID, &a.ConnectorData, &a.Expiry,
-		&a.PKCE.CodeChallenge, &a.PKCE.CodeChallengeMethod, &a.HMACKey,
+		&a.PKCE.CodeChallenge, &a.PKCE.CodeChallengeMethod, &a.HMACKey, &extraClaimsData,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -229,10 +232,13 @@ func getAuthRequest(q querier, id string) (a storage.AuthRequest, err error) {
 		}
 		return a, fmt.Errorf("select auth request: %v", err)
 	}
+	json.Unmarshal([]byte(extraClaimsData), &a.Claims.ExtraClaims)
+
 	return a, nil
 }
 
 func (c *conn) CreateAuthCode(ctx context.Context, a storage.AuthCode) error {
+	claimsExtra, _ := json.Marshal(a.Claims.ExtraClaims)
 	_, err := c.Exec(`
 		insert into auth_code (
 			id, client_id, scopes, nonce, redirect_uri,
@@ -240,14 +246,14 @@ func (c *conn) CreateAuthCode(ctx context.Context, a storage.AuthCode) error {
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
 			expiry,
-			code_challenge, code_challenge_method
+			code_challenge, code_challenge_method, claims_extra
 		)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16);
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17);
 	`,
 		a.ID, a.ClientID, encoder(a.Scopes), a.Nonce, a.RedirectURI, a.Claims.UserID,
 		a.Claims.Username, a.Claims.PreferredUsername, a.Claims.Email, a.Claims.EmailVerified,
 		encoder(a.Claims.Groups), a.ConnectorID, a.ConnectorData, a.Expiry,
-		a.PKCE.CodeChallenge, a.PKCE.CodeChallengeMethod,
+		a.PKCE.CodeChallenge, a.PKCE.CodeChallengeMethod, string(claimsExtra),
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -259,6 +265,7 @@ func (c *conn) CreateAuthCode(ctx context.Context, a storage.AuthCode) error {
 }
 
 func (c *conn) GetAuthCode(id string) (a storage.AuthCode, err error) {
+	var claimsExtra string
 	err = c.QueryRow(`
 		select
 			id, client_id, scopes, nonce, redirect_uri,
@@ -266,13 +273,13 @@ func (c *conn) GetAuthCode(id string) (a storage.AuthCode, err error) {
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
 			expiry,
-			code_challenge, code_challenge_method
+			code_challenge, code_challenge_method, claims_extra
 		from auth_code where id = $1;
 	`, id).Scan(
 		&a.ID, &a.ClientID, decoder(&a.Scopes), &a.Nonce, &a.RedirectURI, &a.Claims.UserID,
 		&a.Claims.Username, &a.Claims.PreferredUsername, &a.Claims.Email, &a.Claims.EmailVerified,
 		decoder(&a.Claims.Groups), &a.ConnectorID, &a.ConnectorData, &a.Expiry,
-		&a.PKCE.CodeChallenge, &a.PKCE.CodeChallengeMethod,
+		&a.PKCE.CodeChallenge, &a.PKCE.CodeChallengeMethod, &claimsExtra,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -280,26 +287,29 @@ func (c *conn) GetAuthCode(id string) (a storage.AuthCode, err error) {
 		}
 		return a, fmt.Errorf("select auth code: %v", err)
 	}
+	json.Unmarshal([]byte(claimsExtra), &a.Claims.ExtraClaims)
+
 	return a, nil
 }
 
 func (c *conn) CreateRefresh(ctx context.Context, r storage.RefreshToken) error {
+	claimsExtra, _ := json.Marshal(r.Claims.ExtraClaims)
 	_, err := c.Exec(`
 		insert into refresh_token (
 			id, client_id, scopes, nonce,
 			claims_user_id, claims_username, claims_preferred_username,
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used
+			token, obsolete_token, created_at, last_used, claims_extra
 		)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16);
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17);
 	`,
 		r.ID, r.ClientID, encoder(r.Scopes), r.Nonce,
 		r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
 		r.Claims.Email, r.Claims.EmailVerified,
 		encoder(r.Claims.Groups),
 		r.ConnectorID, r.ConnectorData,
-		r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed,
+		r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, string(claimsExtra),
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -319,6 +329,7 @@ func (c *conn) UpdateRefreshToken(id string, updater func(old storage.RefreshTok
 		if r, err = updater(r); err != nil {
 			return err
 		}
+		claimsExtra, _ := json.Marshal(r.Claims.ExtraClaims)
 		_, err = tx.Exec(`
 			update refresh_token
 			set
@@ -336,16 +347,17 @@ func (c *conn) UpdateRefreshToken(id string, updater func(old storage.RefreshTok
 				token = $12,
                 obsolete_token = $13,
 				created_at = $14,
-				last_used = $15
+				last_used = $15,
+				claims_extra = $16
 			where
-				id = $16
+				id = $17
 		`,
 			r.ClientID, encoder(r.Scopes), r.Nonce,
 			r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
 			r.Claims.Email, r.Claims.EmailVerified,
 			encoder(r.Claims.Groups),
 			r.ConnectorID, r.ConnectorData,
-			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, id,
+			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, id, string(claimsExtra),
 		)
 		if err != nil {
 			return fmt.Errorf("update refresh token: %v", err)
@@ -366,7 +378,7 @@ func getRefresh(q querier, id string) (storage.RefreshToken, error) {
 			claims_email, claims_email_verified,
 			claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used
+			token, obsolete_token, created_at, last_used, claims_extra
 		from refresh_token where id = $1;
 	`, id))
 }
@@ -378,7 +390,7 @@ func (c *conn) ListRefreshTokens() ([]storage.RefreshToken, error) {
 			claims_user_id, claims_username, claims_preferred_username,
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used
+			token, obsolete_token, created_at, last_used, claims_extra
 		from refresh_token;
 	`)
 	if err != nil {
@@ -401,13 +413,14 @@ func (c *conn) ListRefreshTokens() ([]storage.RefreshToken, error) {
 }
 
 func scanRefresh(s scanner) (r storage.RefreshToken, err error) {
+	var claimsExtra string
 	err = s.Scan(
 		&r.ID, &r.ClientID, decoder(&r.Scopes), &r.Nonce,
 		&r.Claims.UserID, &r.Claims.Username, &r.Claims.PreferredUsername,
 		&r.Claims.Email, &r.Claims.EmailVerified,
 		decoder(&r.Claims.Groups),
 		&r.ConnectorID, &r.ConnectorData,
-		&r.Token, &r.ObsoleteToken, &r.CreatedAt, &r.LastUsed,
+		&r.Token, &r.ObsoleteToken, &r.CreatedAt, &r.LastUsed, &claimsExtra,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -415,6 +428,7 @@ func scanRefresh(s scanner) (r storage.RefreshToken, err error) {
 		}
 		return r, fmt.Errorf("scan refresh_token: %v", err)
 	}
+	json.Unmarshal([]byte(claimsExtra), &r.Claims.ExtraClaims)
 	return r, nil
 }
 

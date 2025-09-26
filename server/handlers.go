@@ -1409,6 +1409,7 @@ func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, cli
 		Email:             identity.Email,
 		EmailVerified:     identity.EmailVerified,
 		Groups:            identity.Groups,
+		ExtraClaims:       identity.ExtraClaims,
 	}
 	resp := accessTokenResponse{
 		IssuedTokenType: requestedTokenType,

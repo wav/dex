@@ -413,8 +413,26 @@ func (c *microsoftConnector) organization(ctx context.Context, client *http.Clie
 		return o, newGraphError(resp.Body)
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&o); err != nil {
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		// handle error
+	}
+	bodyString := string(bodyBytes)
+
+	_ = bodyString
+
+	type responseData struct {
+		Value []organization `json:"value"`
+	}
+
+	var data responseData
+
+	if err := json.Unmarshal(bodyBytes, &data); err != nil {
 		return o, fmt.Errorf("JSON decode: %v", err)
+	}
+
+	if len(data.Value) > 0 {
+		o = data.Value[0]
 	}
 
 	return o, err
